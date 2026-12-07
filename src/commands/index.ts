@@ -94,11 +94,7 @@ async function setLogLevelCommand(): Promise<void> {
             return;
         }
 
-        // Parse and set the log level
         const level = parseLogLevel(selected);
-        logger.setLevel(level);
-
-        // Save to configuration
         await configService.setLogLevel(level);
 
         // Show confirmation message
@@ -133,7 +129,7 @@ async function toggleTelemetryCommand(): Promise<void> {
 
         // Update configuration
         await configService.setTelemetryEnabled(newState);
-        telemetryService.setEnabled(newState);
+        telemetryService.setEnabled(vscode.env.isTelemetryEnabled && newState);
 
         // Show confirmation message
         const statusText = newState ? 'enabled' : 'disabled';

@@ -88,20 +88,26 @@
     <div class="quick-links-root">
         <h2 class="quick-links-header">Quick Links</h2>
         <ul class="quick-links-list">
-            <li class="quick-links-item" data-link="zrt-info">
-                <span class="codicon codicon-lightbulb quick-links-icon" aria-hidden="true"></span>
-                <span class="quick-links-text">Learn About HP Z Runtime</span>
-                {{#unless zrtQuickLinkSeen}}
-                <span class="quick-links-badge">New!</span>
-                {{/unless}}
+            <li>
+                <button type="button" class="quick-links-item" data-link="zrt-info">
+                    <span class="codicon codicon-lightbulb quick-links-icon" aria-hidden="true"></span>
+                    <span class="quick-links-text">Learn About HP Z Runtime</span>
+                    {{#unless zrtQuickLinkSeen}}
+                    <span class="quick-links-badge">New!</span>
+                    {{/unless}}
+                </button>
             </li>
-            <li class="quick-links-item" data-link="templates">
-                <span class="codicon codicon-rocket quick-links-icon" aria-hidden="true"></span>
-                <span class="quick-links-text">Quick Start Templates</span>
+            <li>
+                <button type="button" class="quick-links-item" data-link="templates">
+                    <span class="codicon codicon-rocket quick-links-icon" aria-hidden="true"></span>
+                    <span class="quick-links-text">Quick Start Templates</span>
+                </button>
             </li>
-            <li class="quick-links-item" data-link="docs">
-                <span class="codicon codicon-link-external quick-links-icon" aria-hidden="true"></span>
-                <span class="quick-links-text">Z Toolkit Documentation</span>
+            <li>
+                <button type="button" class="quick-links-item" data-link="docs">
+                    <span class="codicon codicon-link-external quick-links-icon" aria-hidden="true"></span>
+                    <span class="quick-links-text">Z Toolkit Documentation</span>
+                </button>
             </li>
         </ul>
     </div>

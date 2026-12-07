@@ -6,7 +6,7 @@ import parser from '@typescript-eslint/parser';
 import stylistic from '@stylistic/eslint-plugin';
 
 export default defineConfig({
-    ignores: ['eslint.config.js', 'jest.config.js'],
+    ignores: ['eslint.config.mjs', 'jest.config.js'],
     files: ['**/*.{js,ts}'],
     extends: [
         js.configs.recommended,

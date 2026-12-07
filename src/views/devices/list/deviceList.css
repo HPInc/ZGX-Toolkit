@@ -321,8 +321,14 @@ html, body {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);
+    width: 100%;
     padding: 6px 8px;
+    border: none;
     border-radius: var(--border-radius);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
     user-select: none;
     position: relative;
@@ -334,6 +340,11 @@ html, body {
 
 .quick-links-item:active {
     background: var(--vscode-list-activeSelectionBackground);
+}
+
+.quick-links-item:focus-visible {
+    outline: 2px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
 }
 
 .quick-links-icon {

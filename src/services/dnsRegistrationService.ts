@@ -34,6 +34,7 @@ export interface DnsServiceRegistrationResult {
     alreadyRegistered: boolean;
     errorType?: RegistrationErrorType;
     message?: string;
+    hostVerificationFailed?: boolean;
 }
 
 export class DNSServiceRegistration {
@@ -93,7 +94,7 @@ export class DNSServiceRegistration {
     /**
      * Handle password validation failure
      */
-    private handlePasswordValidationFailure(validationResult: { valid: boolean; isConnectionError: boolean; error?: string }): DnsServiceRegistrationResult {
+    private handlePasswordValidationFailure(validationResult: { valid: boolean; isConnectionError: boolean; hostVerificationFailed?: boolean; error?: string }): DnsServiceRegistrationResult {
         const errorType = validationResult.isConnectionError
             ? RegistrationErrorType.SSH_CONNECTION_FAILED
             : RegistrationErrorType.INVALID_PASSWORD;
@@ -105,7 +106,11 @@ export class DNSServiceRegistration {
             ? 'SSH connection failed during password validation'
             : 'Password validation failed');
         
-        return this.createFailureResult(errorType, message);
+        const result = this.createFailureResult(errorType, message);
+        if (validationResult.hostVerificationFailed) {
+            result.hostVerificationFailed = true;
+        }
+        return result;
     }
 
     /**
@@ -309,7 +314,8 @@ export class DNSServiceRegistration {
         return allDevices.filter(device => 
             device.isSetup === true &&
             device.useKeyAuth === true &&
-            device.keySetup?.connectionTested === true
+            device.keySetup?.connectionTested === true &&
+            device.dnsRegistrationSkipped !== true
         );
     }
 
@@ -457,8 +463,8 @@ export class DNSServiceRegistration {
     public async validatePassword(device: Device, password: string): Promise<{valid: boolean, isConnectionError: boolean, hostVerificationFailed?: boolean, error?: string}> {
         logger.info('Validating sudo password');
 
-        // Use executeSSHCommand with a simple sudo test command
-        const testCommand = 'sudo -S true';
+        // Ignore cached sudo credentials when validating the supplied password.
+        const testCommand = 'sudo -S -k true';
         const result = await executeSSHCommand(
             device,
             testCommand,

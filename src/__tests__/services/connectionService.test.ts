@@ -822,6 +822,12 @@ describe('generateManualSetupCommands', () => {
         expect(commands.linux.keyGen.toLowerCase()).not.toContain('rsa');
         expect(commands.mac.keyGen.toLowerCase()).not.toContain('rsa');
     });
+
+    it('does not generate manual commands for a previously saved malicious host', () => {
+        expect(() => service.generateManualSetupCommands({
+            ...testDevice, host: '127.0.0.1$(touch /tmp/ztk_inj_a_ok)'
+        })).toThrow('invalid device host');
+    });
 });
 
 describe('generateSSHKey', () => {
@@ -833,9 +839,18 @@ describe('generateSSHKey', () => {
     const isSshDir = (p: string) => p.endsWith(`${path.sep}.ssh`);
     const isTrustedKeygenBinary = (p: string) => p.includes('ssh-keygen');
 
+    function mockMissingPublicKey(): void {
+        fsMock.existsSync.mockImplementation((p: string) => isKeyPath(p) || isTrustedKeygenBinary(p));
+        fsMock.readFileSync.mockImplementationOnce(() => {
+            throw Object.assign(new Error('ENOENT: id_ed25519.pub'), { code: 'ENOENT' });
+        });
+    }
+
     beforeEach(() => {
         fsMock = require('fs');
         jest.clearAllMocks();
+        fsMock.readFileSync.mockReset();
+        fsMock.writeFileSync.mockReset();
 
         keygenProcess = new EventEmitter() as any;
         keygenProcess.stdout = new EventEmitter();
@@ -855,6 +870,76 @@ describe('generateSSHKey', () => {
         expect(result).not.toBeNull();
         expect(result?.publicKey).toBe('ssh-ed25519 AAAATESTKEY comment');
         expect(result?.keyPath).toContain('id_ed25519');
+    });
+
+    it('recreates only the missing public key from the existing private key', async () => {
+        const keyPath = path.join(os.homedir(), '.ssh', 'id_ed25519');
+        const publicKeyPath = `${keyPath}.pub`;
+        const publicKey = 'ssh-ed25519 AAAATESTKEY existing';
+        mockMissingPublicKey();
+
+        const promise = service.generateSSHKey();
+        keygenProcess.stdout.emit('data', Buffer.from(`${publicKey}\n`));
+        keygenProcess.emit('close', 0);
+
+        await expect(promise).resolves.toEqual({ keyPath, publicKeyPath, publicKey });
+        expect(spawnMock).toHaveBeenCalledTimes(1);
+        expect(spawnMock).toHaveBeenCalledWith(
+            expect.stringContaining('ssh-keygen'),
+            ['-y', '-f', keyPath, '-P', ''],
+            expect.objectContaining({ stdio: ['ignore', 'pipe', 'pipe'] })
+        );
+        expect(fsMock.writeFileSync).toHaveBeenCalledTimes(1);
+        expect(fsMock.writeFileSync).toHaveBeenCalledWith(
+            publicKeyPath, `${publicKey}\n`, expect.objectContaining({ flag: 'wx' })
+        );
+        expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+    });
+
+    it('reuses a public key restored concurrently without overwriting it', async () => {
+        const restoredKey = 'ssh-ed25519 AAAATESTKEY restored';
+        mockMissingPublicKey();
+        fsMock.readFileSync.mockReturnValue(`${restoredKey}\n`);
+        fsMock.writeFileSync.mockImplementationOnce(() => {
+            throw Object.assign(new Error('EEXIST: id_ed25519.pub'), { code: 'EEXIST' });
+        });
+
+        const promise = service.generateSSHKey();
+        keygenProcess.stdout.emit('data', Buffer.from('ssh-ed25519 AAAATESTKEY derived\n'));
+        keygenProcess.emit('close', 0);
+
+        await expect(promise).resolves.toMatchObject({ publicKey: restoredKey });
+        expect(fsMock.writeFileSync).toHaveBeenCalledTimes(1);
+        expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['exits non-zero with output', 1, 'ssh-ed25519 AAAATESTKEY partial\n'],
+        ['exits successfully without a key', 0, '\n']
+    ])('reports how to continue without writing any key if recovery %s', async (_case, exitCode, stdout) => {
+        mockMissingPublicKey();
+
+        const promise = service.generateSSHKey();
+        keygenProcess.stdout.emit('data', Buffer.from(stdout));
+        keygenProcess.emit('close', exitCode);
+
+        await expect(promise).resolves.toBeNull();
+        expect(fsMock.writeFileSync).not.toHaveBeenCalled();
+        expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+            expect.stringContaining('Restore the matching public key and retry, or use manual setup.')
+        );
+    });
+
+    it('does not attempt recovery when reading the public key fails with a permission error', async () => {
+        fsMock.existsSync.mockReturnValue(true);
+        fsMock.readFileSync.mockImplementationOnce(() => {
+            throw Object.assign(new Error('EACCES: id_ed25519.pub'), { code: 'EACCES' });
+        });
+
+        await expect(service.generateSSHKey()).resolves.toBeNull();
+        expect(spawnMock).not.toHaveBeenCalled();
+        expect(fsMock.writeFileSync).not.toHaveBeenCalled();
+        expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
     });
 
     it('creates the .ssh directory and generates a key when neither exist', async () => {
@@ -1088,46 +1173,37 @@ describe('generateSSHKeyCopyCommand', () => {
         jest.restoreAllMocks();
     });
 
-    it('generates a cmd command using "type" for piping the key', () => {
-        jest.spyOn(service, 'getPlatformInfo').mockReturnValue({ shell: 'cmd.exe', type: 'cmd' });
+    it.each([22, 2222])('builds separate SSH arguments for port %i', (port) => {
+        const device = { ...testDevice, username: 'DOMAIN\\user@domain', host: '::1', port };
+        const args = service.generateSSHKeyCopyCommand(device, 'ssh-ed25519 AAAATEST comment');
 
-        const cmd = service.generateSSHKeyCopyCommand(testDevice);
-
-        expect(cmd).toContain('type "');
-        expect(cmd).toContain(`ssh ${testDevice.username}@${testDevice.host}`);
+        expect(args.slice(0, -1)).toEqual([
+            '-l', device.username, ...(port === 22 ? [] : ['-p', '2222']), '--', device.host
+        ]);
     });
 
-    it('generates a powershell command using Get-Content', () => {
-        jest.spyOn(service, 'getPlatformInfo').mockReturnValue({ shell: 'pwsh.exe', type: 'powershell' });
+    it('encodes key comments before inserting them into the remote command', () => {
+        const key = "ssh-ed25519 AAAATEST '$(touch /tmp/ztk_key_inj)'";
+        const args = service.generateSSHKeyCopyCommand(testDevice, key);
+        const remoteCommand = args[args.length - 1];
+        const encodedKey = Buffer.from(`${key}\n`, 'utf8').toString('base64');
 
-        const cmd = service.generateSSHKeyCopyCommand(testDevice);
-
-        expect(cmd).toContain('Get-Content');
+        expect(remoteCommand).toContain(`printf '%s' '${encodedKey}' | base64 -d`);
+        expect(remoteCommand).not.toContain(key);
+        expect(Buffer.from(encodedKey, 'base64').toString('utf8')).toBe(`${key}\n`);
     });
 
-    it('generates a posix command using cat for bash/zsh/other shells', () => {
-        jest.spyOn(service, 'getPlatformInfo').mockReturnValue({ shell: '/bin/bash', type: 'bash' });
-
-        const cmd = service.generateSSHKeyCopyCommand(testDevice);
-
-        expect(cmd).toContain('cat "');
+    it.each([
+        [{ host: '127.0.0.1$(touch /tmp/ztk_inj_a_ok)' }, 'invalid device host'],
+        [{ username: 'user;malicious' }, 'invalid username'],
+        [{ port: 0 }, 'invalid port number']
+    ])('rejects invalid saved connection details', (updates, message) => {
+        expect(() => service.generateSSHKeyCopyCommand({ ...testDevice, ...updates }, 'ssh-ed25519 AAAA'))
+            .toThrow(message);
     });
 
-    it('includes -p and the port for a non-standard ssh port', () => {
-        jest.spyOn(service, 'getPlatformInfo').mockReturnValue({ shell: '/bin/bash', type: 'bash' });
-
-        const cmd = service.generateSSHKeyCopyCommand({ ...testDevice, port: 2222 });
-
-        expect(cmd).toContain('-p 2222');
-    });
-
-    it('omits the -p flag for the default ssh port 22', () => {
-        jest.spyOn(service, 'getPlatformInfo').mockReturnValue({ shell: '/bin/bash', type: 'bash' });
-
-        const cmd = service.generateSSHKeyCopyCommand({ ...testDevice, port: 22 });
-
-        expect(cmd).toContain(`ssh ${testDevice.username}@${testDevice.host}`);
-        expect(cmd).not.toMatch(/ssh -p \d+/);
+    it('rejects an empty public key', () => {
+        expect(() => service.generateSSHKeyCopyCommand(testDevice, '')).toThrow('empty SSH public key');
     });
 });
 
@@ -1224,8 +1300,30 @@ describe('resolveConnectLabel', () => {
 
         const label = await (service as any).resolveConnectLabel(device);
 
-        expect(label).toBe('zgx-1.2.3.4-2222');
+        expect(label).toBe('zgx@zgx-1.2.3.4-2222');
         expect(fsMock.writeFileSync).toHaveBeenCalledTimes(1);
+        expect(fsMock.writeFileSync.mock.calls[0][1]).toContain('Host zgx-1.2.3.4-2222\n');
+    });
+
+    it('uses the current username after a device username changes', async () => {
+        const device: Device = {
+            id: 'label-user-change', name: 'LabelDevice', host: '1.2.3.4', username: 'olduser', port: 2222,
+            isSetup: true, useKeyAuth: true,
+            keySetup: { keyGenerated: true, keyCopied: true, connectionTested: true },
+            createdAt: new Date().toISOString()
+        };
+        expect(await (service as any).resolveConnectLabel(device)).toBe('olduser@zgx-1.2.3.4-2222');
+        const existing = fsMock.writeFileSync.mock.calls[0][1];
+        expect(existing).toContain('  User olduser\n');
+
+        fsMock.existsSync.mockReturnValue(true);
+        fsMock.readFileSync.mockReturnValue(existing);
+        fsMock.writeFileSync.mockClear();
+
+        const label = await (service as any).resolveConnectLabel({ ...device, username: 'newuser' });
+
+        expect(label).toBe('newuser@zgx-1.2.3.4-2222');
+        expect(fsMock.writeFileSync).not.toHaveBeenCalled();
     });
 
     it('strips unsafe characters from the host when deriving the alias', async () => {
@@ -1238,7 +1336,7 @@ describe('resolveConnectLabel', () => {
 
         const label = await (service as any).resolveConnectLabel(device);
 
-        expect(label.startsWith('zgx-')).toBe(true);
+        expect(label.startsWith('zgx@zgx-')).toBe(true);
         expect(label).not.toMatch(/[;\s/]/);
     });
 });
@@ -1346,6 +1444,19 @@ describe('connectViaRemoteSSH', () => {
         expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
             expect.stringContaining('Successfully connected')
         );
+    });
+
+    it('opens a non-default-port connection using the current username and the existing alias', async () => {
+        const fsMock = require('fs');
+        fsMock.existsSync.mockReturnValue(true);
+        fsMock.readFileSync.mockReturnValue('Host zgx-10.0.0.9-2222\n  User olduser\n  Port 2222\n');
+
+        await service.connectViaRemoteSSH({ ...testDevice, username: 'newuser', port: 2222 });
+
+        expect(vscode.Uri.parse).toHaveBeenCalledWith(
+            'vscode-remote://ssh-remote+newuser@zgx-10.0.0.9-2222/home/newuser'
+        );
+        expect(fsMock.writeFileSync).not.toHaveBeenCalled();
     });
 
     it('shows a softer message when the connection cannot be confirmed within the timeout', async () => {
@@ -1466,14 +1577,38 @@ describe('openTerminalForKeyCopy', () => {
         (vscode.window as any).createTerminal = jest.fn().mockReturnValue(terminalMock);
     });
 
-    it('creates a named terminal, shows it, and sends the copy command', async () => {
-        const terminal = await service.openTerminalForKeyCopy(testDevice);
+    it('runs the trusted SSH executable directly in the terminal with separate arguments', async () => {
+        const fsMock = require('fs');
+        fsMock.existsSync.mockReturnValue(true);
+        const key = 'ssh-ed25519 AAAATEST comment';
+        const terminal = await service.openTerminalForKeyCopy(testDevice, key);
 
         expect((vscode.window as any).createTerminal).toHaveBeenCalledWith(
-            expect.objectContaining({ name: expect.stringContaining(testDevice.name) })
+            expect.objectContaining({
+                name: expect.stringContaining(testDevice.name),
+                shellPath: '/usr/bin/ssh',
+                shellArgs: service.generateSSHKeyCopyCommand(testDevice, key)
+            })
         );
         expect(terminalMock.show).toHaveBeenCalled();
-        expect(terminalMock.sendText).toHaveBeenCalledWith(expect.stringContaining(testDevice.host));
+        expect(terminalMock.sendText).not.toHaveBeenCalled();
         expect(terminal).toBe(terminalMock);
+    });
+
+    it('does not open a terminal for an invalid saved device', async () => {
+        await expect(service.openTerminalForKeyCopy({
+            ...testDevice, host: '127.0.0.1$(touch /tmp/ztk_inj_a_ok)'
+        }, 'ssh-ed25519 AAAATEST')).rejects.toThrow('invalid device host');
+
+        expect(vscode.window.createTerminal).not.toHaveBeenCalled();
+    });
+
+    it('does not open a terminal if the trusted SSH binary is missing', async () => {
+        const fsMock = require('fs');
+        fsMock.existsSync.mockReturnValue(false);
+
+        await expect(service.openTerminalForKeyCopy(testDevice, 'ssh-ed25519 AAAATEST'))
+            .rejects.toThrow('Unable to locate a trusted ssh binary');
+        expect(vscode.window.createTerminal).not.toHaveBeenCalled();
     });
 });

@@ -14,6 +14,8 @@ import { AppSelectionViewController } from '../../views/apps/selection/appSelect
 import { Logger } from '../../utils/logger';
 import { ITelemetryService } from '../../types/telemetry';
 import { Device } from '../../types/devices';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 // Mock logger
 const mockLogger: Logger = {
@@ -200,9 +202,31 @@ describe('SetupSuccessView', () => {
 
         expect(html).toBeTruthy();
         expect(html).toContain('Automatic Setup Complete!');
-        expect(html).toContain('🎉');
+        expect(html).toContain('<div class="icon">🎉</div>');
+        expect(html).toContain('<h1>Automatic Setup Complete!</h1>');
         expect(html).toContain(mockDevice.name);
         expect(html).toContain('Continue');
+    });
+
+    it('should show the IP-address message when mDNS was skipped', async () => {
+        const html = await view.render({
+            device: { ...mockDevice, dnsRegistrationSkipped: true },
+            setupType: 'automatic'
+        });
+
+        expect(html).toContain('mDNS setup was skipped. You can still connect using the device&#x27;s IP address.');
+        expect(html).not.toContain('SSH key authentication has been successfully configured.');
+        expect(html).toContain('<h1>Automatic Setup Complete!</h1>');
+    });
+
+    it('should preserve the SSH success message when mDNS was not skipped', async () => {
+        const html = await view.render({
+            device: { ...mockDevice, dnsRegistrationSkipped: false },
+            setupType: 'automatic'
+        });
+
+        expect(html).toContain('SSH key authentication has been successfully configured. You can now connect without entering a password.');
+        expect(html).not.toContain('mDNS setup was skipped.');
     });
 
     it('should render manual setup success', async () => {
@@ -254,8 +278,24 @@ describe('SetupSuccessView', () => {
 
         expect(html).toContain('Continue');
         expect(html).toContain('Close');
+        expect(html.indexOf('id="closeBtn"')).toBeLessThan(html.indexOf('id="continueBtn"'));
         expect(html).toContain('setupComplete()');
         expect(html).toContain('closePage()');
+    });
+
+    it('should center the success content and place the primary button after Close', () => {
+        const stylesheet = fs.readFileSync(path.resolve(process.cwd(), 'src/views/setup/success/setupSuccess.css'), 'utf8');
+        const containerRule = stylesheet.match(/\.container\s*\{(?<declarations>[^}]*)\}/)?.groups?.declarations ?? '';
+        const contentRule = stylesheet.match(/\.content p\s*\{(?<declarations>[^}]*)\}/)?.groups?.declarations ?? '';
+
+        expect(containerRule).toMatch(/justify-content\s*:\s*center/);
+        expect(containerRule).toMatch(/text-align\s*:\s*center/);
+        expect(contentRule).toMatch(/text-align\s*:\s*center/);
+        const titleRule = stylesheet.match(/\.header h1\s*\{(?<declarations>[^}]*)\}/)?.groups?.declarations ?? '';
+        expect(titleRule).toMatch(/text-align\s*:\s*center/);
+
+        const footerRule = stylesheet.match(/\.footer-button-group\s*\{(?<declarations>[^}]*)\}/)?.groups?.declarations ?? '';
+        expect(footerRule).toMatch(/flex-wrap\s*:\s*nowrap/);
     });
 });
 
@@ -330,7 +370,11 @@ describe('AutomaticSetupView — handleMessage', () => {
 
     describe('automaticRun', () => {
         it('should send automaticRunStarted on success', async () => {
-            mockConnectionService.generateSSHKey.mockResolvedValue({ keyPath: '/home/.ssh/id_ed25519' });
+            mockConnectionService.generateSSHKey.mockResolvedValue({
+                keyPath: '/home/.ssh/id_ed25519',
+                publicKeyPath: '/home/.ssh/id_ed25519.pub',
+                publicKey: 'ssh-ed25519 AAAATEST comment'
+            });
             mockConnectionService.openTerminalForKeyCopy.mockResolvedValue(undefined);
             const sendMessageSpy = jest.spyOn(view as any, 'sendMessageToWebview').mockReturnValue(undefined);
 
@@ -340,6 +384,9 @@ describe('AutomaticSetupView — handleMessage', () => {
             expect(sendMessageSpy).toHaveBeenCalledWith(expect.objectContaining({
                 type: 'automaticRunStarted'
             }));
+            expect(mockConnectionService.openTerminalForKeyCopy).toHaveBeenCalledWith(
+                mockDevice, 'ssh-ed25519 AAAATEST comment'
+            );
         });
 
         it('should send automaticError when generateSSHKey returns null', async () => {
@@ -352,6 +399,7 @@ describe('AutomaticSetupView — handleMessage', () => {
             expect(sendMessageSpy).toHaveBeenCalledWith(expect.objectContaining({
                 type: 'automaticError'
             }));
+            expect(mockConnectionService.openTerminalForKeyCopy).not.toHaveBeenCalled();
         });
 
         it('should send automaticError when generateSSHKey throws', async () => {
@@ -365,6 +413,27 @@ describe('AutomaticSetupView — handleMessage', () => {
                 type: 'automaticError',
                 error: 'key gen failed'
             }));
+        });
+
+        it('should report invalid saved connection details instead of starting setup', async () => {
+            mockConnectionService.generateSSHKey.mockResolvedValue({
+                keyPath: '/home/.ssh/id_ed25519',
+                publicKeyPath: '/home/.ssh/id_ed25519.pub',
+                publicKey: 'ssh-ed25519 AAAATEST comment'
+            });
+            mockConnectionService.openTerminalForKeyCopy.mockRejectedValue(
+                new Error('Invalid device configuration: invalid device host')
+            );
+            const sendMessageSpy = jest.spyOn(view as any, 'sendMessageToWebview').mockReturnValue(undefined);
+
+            await view.render({ device: mockDevice });
+            await view.handleMessage({ type: 'automaticRun' });
+
+            expect(sendMessageSpy).toHaveBeenCalledWith({
+                type: 'automaticError',
+                error: 'Invalid device configuration: invalid device host'
+            });
+            expect(sendMessageSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'automaticRunStarted' }));
         });
     });
 

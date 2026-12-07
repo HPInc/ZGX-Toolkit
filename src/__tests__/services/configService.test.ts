@@ -88,6 +88,23 @@ describe('ConfigService', () => {
             );
         });
 
+        it('should update the workspace log level when it overrides the user setting', async () => {
+            mockWorkspaceConfig.inspect.mockReturnValue({
+                key: 'zToolkit.logLevel',
+                globalValue: 'Info',
+                workspaceValue: 'Warn'
+            });
+            mockWorkspaceConfig.update.mockResolvedValue(undefined);
+
+            await configService.setLogLevel(LogLevel.DEBUG);
+
+            expect(mockWorkspaceConfig.update).toHaveBeenCalledWith(
+                'logLevel',
+                'Debug',
+                vscode.ConfigurationTarget.Workspace
+            );
+        });
+
         it('should log debug message', async () => {
             mockWorkspaceConfig.update.mockResolvedValue(undefined);
       

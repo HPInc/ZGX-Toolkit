@@ -14,6 +14,7 @@ import { ConfigurationSchemaNotRegisteredError } from '../services/configMigrati
 import { GLOBAL_STATE_KEYS } from '../constants/globalState';
 import { TelemetryEventType } from '../types/telemetry';
 import { Device, DeviceType } from '../types/devices';
+import { LogLevel } from '../types/logger';
 import { deviceStore } from '../store';
 import { remoteSessionRegistryService } from '../services/remoteSessionRegistryService';
 import { deviceReachabilityCheckService } from '../services/deviceReachabilityCheckService';
@@ -191,11 +192,11 @@ describe('Extension', () => {
 
             expect(configService.getReachabilityEnabled).toHaveBeenCalled();
             expect(deviceReachabilityCheckService.checkDevicesReachability).toHaveBeenCalledWith([]);
-            expect(configurationHandlers).toHaveLength(1);
+            expect(configurationHandlers).toHaveLength(2);
 
-            configurationHandlers[0]({
+            configurationHandlers.forEach(handler => handler({
                 affectsConfiguration: section => section === 'zToolkit.reachability.refreshInterval'
-            });
+            }));
 
             expect(configService.getReachabilityRefreshIntervalMs).toHaveBeenCalled();
         });
@@ -367,6 +368,37 @@ describe('Extension', () => {
             await activate(mockContext);
       
             expect(telemetryService.setEnabled).toHaveBeenCalledWith(false);
+        });
+
+        it('applies telemetry and log level setting changes during activation', async () => {
+            (vscode.env.isTelemetryEnabled as any) = true;
+            (configService.getTelemetryEnabled as jest.Mock).mockReturnValue(true);
+            (configService.getLogLevel as jest.Mock).mockReturnValueOnce(LogLevel.INFO);
+            await activate(mockContext);
+            const handlers = (vscode.workspace.onDidChangeConfiguration as jest.Mock).mock.calls.map(call => call[0]);
+            const change = (key: string) => handlers.forEach(handler => handler({
+                affectsConfiguration: (section: string) => section === key
+            }));
+
+            (configService.getTelemetryEnabled as jest.Mock).mockReturnValue(false);
+            change('zToolkit.telemetry.enabled');
+            expect(telemetryService.setEnabled).toHaveBeenLastCalledWith(false);
+            (configService.getTelemetryEnabled as jest.Mock).mockReturnValue(true);
+            (vscode.env.isTelemetryEnabled as any) = false;
+            change('zToolkit.telemetry.enabled');
+            expect(telemetryService.setEnabled).toHaveBeenLastCalledWith(false);
+            (vscode.env.isTelemetryEnabled as any) = true;
+            change('zToolkit.telemetry.enabled');
+            expect(telemetryService.setEnabled).toHaveBeenLastCalledWith(true);
+
+            const actualConfigService = jest.requireActual<typeof import('../services/configService')>('../services/configService').configService;
+            const get = jest.fn().mockReturnValue('Debug');
+            (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get });
+            (configService.getLogLevel as jest.Mock).mockImplementationOnce(() => actualConfigService.getLogLevel());
+            change('zToolkit.logLevel');
+            expect(vscode.workspace.getConfiguration).toHaveBeenLastCalledWith('zToolkit');
+            expect(get).toHaveBeenCalledWith('logLevel', 'Info');
+            expect(logger.getLevel()).toBe(LogLevel.DEBUG);
         });
 
         it('should update telemetry state when VS Code telemetry setting changes', async () => {

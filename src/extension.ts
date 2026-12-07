@@ -415,10 +415,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         //       Additionally, we need to listen for changes to vscode's setting, as the user can change it at runtime.
         const telemetryEnabled = vscode.env.isTelemetryEnabled && configService.getTelemetryEnabled();
         telemetryService.setEnabled(telemetryEnabled);
-        vscode.env.onDidChangeTelemetryEnabled((enabled) => {
+        const telemetryListener = vscode.env.onDidChangeTelemetryEnabled((enabled) => {
             telemetryService.setEnabled(enabled && configService.getTelemetryEnabled());
         });
-        context.subscriptions.push({
+        const settingsListener = vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration(CONFIG_KEYS.LOG_LEVEL)) {
+                logger.setLevel(configService.getLogLevel());
+            }
+            if (event.affectsConfiguration(CONFIG_KEYS.TELEMETRY_ENABLED)) {
+                telemetryService.setEnabled(vscode.env.isTelemetryEnabled && configService.getTelemetryEnabled());
+            }
+        });
+        context.subscriptions.push(telemetryListener, settingsListener, {
             dispose: async () => await telemetryService.dispose()
         });
         logger.debug('Telemetry initialized', { enabled: telemetryEnabled });

@@ -614,9 +614,10 @@ export class DeviceManagerViewController extends BaseViewController {
     private async updateDevice(id: string, updates: Partial<Device>): Promise<void> {
         this.logger.info('Updating device', { id });
 
-        // Clear the persisted "editing device" state before calling the service. 
-        // This ensures the form is closed immediately, without requiring a second click.
-        this.lastRenderParams = {};
+        // Clear the edit state before the store notifies subscribers on success.
+        const previousRenderParams = this.lastRenderParams;
+        const clearedRenderParams = {};
+        this.lastRenderParams = clearedRenderParams;
 
         try {
             // Any fingerprint update (e.g. manual device type selection from the Edit Device
@@ -652,6 +653,9 @@ export class DeviceManagerViewController extends BaseViewController {
                 success: true
             });
         } catch (error) {
+            if (this.lastRenderParams === clearedRenderParams) {
+                this.lastRenderParams = previousRenderParams;
+            }
             this.logger.error('Failed to update device', { error, id });
             
             // Send error message to webview

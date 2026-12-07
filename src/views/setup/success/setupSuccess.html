@@ -6,7 +6,7 @@
 <div class="container">
     <div class="header">
         <div class="icon">🎉</div>
-        <h1>{{icon}} {{title}}</h1>
+        <h1>{{#if icon}}{{icon}} {{/if}}{{title}}</h1>
         <p>Device <strong>{{deviceName}}</strong> is now ready to use.</p>
     </div>
 
@@ -15,7 +15,7 @@
     </div>
 
     <div class="footer-button-group">
-        <button class="btn" id="continueBtn">Continue</button>
         <button class="btn btn-secondary" id="closeBtn">Close</button>
+        <button class="btn" id="continueBtn">Continue</button>
     </div>
 </div>

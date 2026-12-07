@@ -5,17 +5,46 @@
 
 /* Setup Success specific styles */
 
+.container {
+    display: flex;
+    min-height: 100vh;
+    max-width: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+}
+
+.header {
+    margin: 0 0 16px;
+    text-align: center;
+}
+
 .icon {
     font-size: 64px;
     margin-bottom: 20px;
 }
 
-.content h1 {
-    margin: 0 0 15px 0;
-    color: var(--vscode-foreground);
+.header h1 {
+    margin: 0 0 12px;
+    text-align: center;
 }
 
 .content p {
     margin: 10px 0;
     color: var(--vscode-descriptionForeground);
+    text-align: center;
+}
+
+.footer-button-group {
+    position: static;
+    justify-content: center;
+    flex-wrap: nowrap;
+    max-height: none;
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
 }

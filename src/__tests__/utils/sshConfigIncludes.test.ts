@@ -489,8 +489,17 @@ describe('SSH config Include resolution', () => {
         writeConfig('config', `${section}\n  Include "${absolutePath('first.conf')}" "${absolutePath('second.conf')}"\n  Port 2222\nHost *\n  User fallback\n`);
         writeConfig('first.conf', 'Match originalhost other\n  Port 9999\n  User wrong\n');
         writeConfig('second.conf', 'HostName included.example\nUser included-user\n');
+        if (realOs.platform() === 'win32') {
+            const account = `${process.env.USERDOMAIN}\\${process.env.USERNAME}:(F)`;
+            for (const filename of ['first.conf', 'second.conf']) {
+                const acl = jest.requireActual<typeof import('node:child_process')>('node:child_process')
+                    .spawnSync('icacls', [absolutePath(filename), '/inheritance:r', '/grant:r', account], { encoding: 'utf8', shell: false });
+                if (acl.status !== 0) throw new Error(`Unable to secure test config: ${acl.stderr || acl.stdout}`);
+            }
+        }
         const result = jest.requireActual<typeof import('node:child_process')>('node:child_process')
             .spawnSync(ssh!, ['-G', '-F', absolutePath('config'), device.host], { encoding: 'utf8', timeout: 5000, shell: false });
+        if (result.status !== 0) throw new Error(`OpenSSH failed: ${result.stderr}`);
         expect(result.status).toBe(0);
         const openSSH = Object.fromEntries(result.stdout.trim().split(/\r?\n/).map(line => {
             const separator = line.indexOf(' ');

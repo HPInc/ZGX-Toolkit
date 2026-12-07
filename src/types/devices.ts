@@ -171,6 +171,8 @@ export interface Device {
     keySetup: KeySetup;
     /** DNS-SD instance name (MAC address hash used for service discovery) */
     dnsInstanceName?: string;
+    /** Whether the user intentionally skipped mDNS registration. */
+    dnsRegistrationSkipped?: boolean;
     /** Whether app setup is complete */
     appSetupComplete?: boolean;
     /** Last connection method used (false = current window, true = new window) */

@@ -45,7 +45,11 @@ class ConfigService {
    */
     public async setLogLevel(level: LogLevel): Promise<void> {
         const levelName = getLogLevelName(level);
-        await this.set('logLevel', levelName);
+        const config = this.getConfig();
+        const target = config.inspect<string>('logLevel')?.workspaceValue === undefined
+            ? vscode.ConfigurationTarget.Global
+            : vscode.ConfigurationTarget.Workspace;
+        await config.update('logLevel', levelName, target);
         logger.debug('Log level updated in configuration', { level: levelName });
     }
 

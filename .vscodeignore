@@ -7,7 +7,7 @@ src/**
 
 # Configuration files
 .gitignore
-eslint.config.js
+eslint.config.mjs
 jest.config.js
 tsconfig.json
 tsconfig.integration.json

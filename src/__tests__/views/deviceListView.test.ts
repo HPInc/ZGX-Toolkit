@@ -303,6 +303,73 @@ describe('DeviceListViewController', () => {
             expect(html).not.toContain('<span class="quick-links-badge">New</span>');
         });
 
+        describe('quick links accessibility', () => {
+            const quickLinks = [
+                { link: 'zrt-info', label: 'Learn About HP Z Runtime' },
+                { link: 'templates', label: 'Quick Start Templates' },
+                { link: 'docs', label: 'Z Toolkit Documentation' }
+            ];
+
+            afterEach(() => {
+                jest.restoreAllMocks();
+            });
+
+            async function renderQuickLinks() {
+                const html = await controller.render();
+                const list = /<ul class="quick-links-list">[\s\S]*?<\/ul>/.exec(html)?.[0] ?? '';
+                const controls = [...list.matchAll(
+                    /<(?<tag>[a-z]+)(?<attrs>\s[^>]*\bdata-link="(?<link>[^"]+)"[^>]*)>(?<content>[\s\S]*?)<\/\k<tag>>/g
+                )].map(match => ({ ...match.groups }));
+                const items = list.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? [];
+                return { controls, items };
+            }
+
+            it('renders each quick link as a native button so keyboard users can Tab to and activate it', async () => {
+                const { controls } = await renderQuickLinks();
+
+                expect(controls.map(control => control.link)).toEqual(quickLinks.map(({ link }) => link));
+                for (const control of controls) {
+                    expect(control.tag).toBe('button');
+                    expect(control.attrs).toContain('type="button"');
+                    expect(control.attrs).not.toMatch(/tabindex="-1"|\bdisabled\b/);
+                }
+            });
+
+            it('exposes exactly one tab stop per quick link', async () => {
+                const { items } = await renderQuickLinks();
+
+                expect(items).toHaveLength(quickLinks.length);
+                for (const item of items) {
+                    expect(item.match(/<button\b|\stabindex=/g)).toHaveLength(1);
+                }
+            });
+
+            it.each(quickLinks)('names the "$label" quick link from its text and hides the decorative icon', async ({ link, label }) => {
+                const { controls } = await renderQuickLinks();
+                const control = controls.find(candidate => candidate.link === link);
+
+                expect(control?.content.replaceAll(/<[^>]*>/g, ' ')).toContain(label);
+                expect(control?.content).toMatch(/<span class="codicon [^"]*" aria-hidden="true"><\/span>/);
+            });
+
+            it('includes the "New!" badge in the ZRT quick link name while it has not been seen', async () => {
+                jest.spyOn(extensionStateService, 'hasSeenQuickLinkBadge').mockReturnValue(false);
+
+                const { controls } = await renderQuickLinks();
+
+                expect(controls.find(control => control.link === 'zrt-info')?.content)
+                    .toContain('<span class="quick-links-badge">New!</span>');
+            });
+
+            it('omits the badge from the ZRT quick link once it has been seen', async () => {
+                jest.spyOn(extensionStateService, 'hasSeenQuickLinkBadge').mockReturnValue(true);
+
+                const { controls } = await renderQuickLinks();
+
+                expect(controls.find(control => control.link === 'zrt-info')?.content).not.toContain('quick-links-badge');
+            });
+        });
+
         it('should store render params for refresh', async () => {
             const params = { someParam: 'value' };
             await controller.render(params);

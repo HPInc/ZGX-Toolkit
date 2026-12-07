@@ -83,8 +83,41 @@ describe('DNSServiceRegistration', () => {
         }
     });
 
+    it('forces fresh sudo authentication and rejects an incorrect password', async () => {
+        const executeSpy = jest.spyOn(sshConnection, 'executeSSHCommand').mockResolvedValueOnce({
+            success: false, exitCode: 1, stdout: '', stderr: 'sudo: incorrect password'
+        });
+        try {
+            await expect(service.validatePassword(mockDevice, 'wrong')).resolves.toEqual({
+                valid: false, isConnectionError: false, error: 'Incorrect password. Please try again.'
+            });
+            expect(executeSpy).toHaveBeenCalledWith(mockDevice, 'sudo -S -k true', expect.anything(), expect.objectContaining({ sudoPassword: 'wrong' }));
+        } finally {
+            executeSpy.mockRestore();
+        }
+    });
+
     describe('registerDNSService', () => {
         const testPassword = 'test-sudo-password';
+
+        it('preserves host verification failure from password validation', async () => {
+            const error = new SSHHostVerificationError('Changed host key');
+            const executeSpy = jest.spyOn(sshConnection, 'executeSSHCommand').mockResolvedValueOnce({
+                success: false, exitCode: -1, stdout: '', stderr: error.message, error
+            });
+            try {
+                await expect(service.registerDNSService(mockDevice, testPassword)).resolves.toEqual(
+                    expect.objectContaining({
+                        success: false,
+                        errorType: RegistrationErrorType.SSH_CONNECTION_FAILED,
+                        hostVerificationFailed: true,
+                        message: expect.stringContaining(error.message)
+                    })
+                );
+            } finally {
+                executeSpy.mockRestore();
+            }
+        });
 
         it('should return error when empty password provided', async () => {
             const fs = require('node:fs');
@@ -999,6 +1032,21 @@ describe('DNSServiceRegistration', () => {
             // Since migration doesn't provide a password, DNS registration will fail
             // with SUDO_PASSWORD_REQUIRED and the device will NOT be updated
             expect(mockDeviceService.updateDevice).not.toHaveBeenCalled();
+        });
+
+        it('does not remind for intentionally skipped devices but still reminds for older devices', async () => {
+            const skipped = { ...mockDevice, id: 'skipped', name: 'Skipped', dnsRegistrationSkipped: true };
+            const legacy = { ...mockDevice, id: 'legacy', name: 'Legacy' };
+            const mockWindow = { showInformationMessage: jest.fn() } as unknown as NonNullable<Parameters<typeof service.migrateExistingDevices>[1]>;
+
+            mockDeviceService.getAllDevices.mockResolvedValue([skipped]);
+            await service.migrateExistingDevices(mockDeviceService, mockWindow);
+            expect(mockWindow.showInformationMessage).not.toHaveBeenCalled();
+
+            mockDeviceService.getAllDevices.mockResolvedValue([skipped, legacy]);
+            await service.migrateExistingDevices(mockDeviceService, mockWindow);
+            expect(mockWindow.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('Legacy'), 'OK');
+            expect(mockWindow.showInformationMessage).not.toHaveBeenCalledWith(expect.stringContaining('Skipped'), 'OK');
         });
 
         it('should identify devices without dnsInstanceName', async () => {

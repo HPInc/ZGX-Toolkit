@@ -10,8 +10,15 @@
     let passwordSubmitBtn;
     let passwordFeedback;
     let passwordSection;
+    let passwordEntryContent;
+    let registrationState;
+    let registrationStateIcon;
+    let registrationStateTitle;
+    let registrationStateSubtitle;
     let statusText;
     let hostTrustActions;
+    let backBtn;
+    let skipBtn;
     let hostVerificationFailed = false;
 
     document.addEventListener('DOMContentLoaded', function() {
@@ -19,8 +26,17 @@
         passwordSubmitBtn = document.getElementById('password-submit-btn');
         passwordFeedback = document.getElementById('password-feedback');
         passwordSection = document.getElementById('password-section');
+        passwordEntryContent = document.getElementById('password-entry-content');
+        registrationState = document.getElementById('registration-state');
+        registrationStateIcon = document.getElementById('registration-state-icon');
+        registrationStateTitle = document.getElementById('registration-state-title');
+        registrationStateSubtitle = document.getElementById('registration-state-subtitle');
         statusText = document.getElementById('status-text');
         hostTrustActions = document.getElementById('host-trust-actions');
+        backBtn = document.getElementById('back-btn');
+        skipBtn = document.getElementById('skip-btn');
+        backBtn.addEventListener('click', () => navigate('back'));
+        skipBtn.addEventListener('click', () => navigate('skipDnsRegistration'));
         document.getElementById('host-trust-return-btn')?.addEventListener('click', () => {
             vscode.postMessage({ type: 'cancel' });
         });
@@ -38,8 +54,17 @@
         }
     });
 
+    function navigate(type) {
+        if (type === 'skipDnsRegistration' && hostVerificationFailed) return;
+        backBtn.disabled = true;
+        skipBtn.disabled = true;
+        passwordSubmitBtn.disabled = true;
+        passwordInput.disabled = true;
+        vscode.postMessage({ type });
+    }
+
     function validatePassword() {
-        if (hostVerificationFailed) return;
+        if (hostVerificationFailed || passwordInput.disabled) return;
         const password = passwordInput.value;
 
         if (!password) {
@@ -50,6 +75,8 @@
         // Disable input and button
         passwordInput.disabled = true;
         passwordSubmitBtn.disabled = true;
+        backBtn.disabled = true;
+        skipBtn.disabled = true;
         passwordSubmitBtn.innerHTML = '<span class="spinner"></span> Verifying...';
 
         // Hide previous feedback
@@ -71,10 +98,28 @@
         passwordFeedback.className = 'password-feedback';
     }
 
+    function showHostVerificationFailure(error) {
+        hostVerificationFailed = true;
+        registrationState.classList.add('hidden');
+        registrationState.classList.remove('is-success');
+        passwordEntryContent.classList.remove('hidden');
+        backBtn.disabled = false;
+        skipBtn.disabled = true;
+        passwordInput.value = '';
+        passwordInput.disabled = true;
+        passwordSubmitBtn.disabled = true;
+        passwordSubmitBtn.textContent = 'Continue';
+        document.getElementById('status-container').classList.add('hidden');
+        passwordSection.classList.remove('hidden');
+        showPasswordFeedback(error, 'error');
+        hostTrustActions?.classList.remove('hidden');
+    }
+
     // Listen for messages from the extension
     window.addEventListener('message', (event) => {
         const msg = event.data;
         if (!msg || !msg.type) return;
+        if (hostVerificationFailed && (msg.type === 'passwordValidationResult' || msg.type === 'registrationComplete')) return;
 
         switch (msg.type) {
             case 'serviceAlreadyRegistered':
@@ -93,27 +138,20 @@
 
             case 'passwordValidationResult':
                 if (msg.valid) {
-                    // Password is valid
-                    showPasswordFeedback('Password verified successfully!', 'success');
-                    passwordSubmitBtn.innerHTML = '<span class="codicon codicon-check"></span> Verified';
-                    statusText.textContent = 'Registering mDNS service...';
-                    
-                    // Hide password section and show status
-                    setTimeout(() => {
-                        passwordSection.classList.add('hidden');
-                        document.getElementById('status-container').classList.remove('hidden');
-                    }, 800);
+                    passwordEntryContent.classList.add('hidden');
+                    document.getElementById('status-container').classList.add('hidden');
+                    registrationState.classList.remove('hidden', 'is-success');
+                    registrationStateIcon.className = 'codicon codicon-sync registration-state-icon registration-state-icon-progress';
+                    registrationStateTitle.textContent = 'Registering mDNS service...';
+                    registrationStateSubtitle.textContent = 'Registering in progress. This only takes a few seconds.';
                 } else {
-                    showPasswordFeedback(msg.error || 'Invalid password. Please try again.', 'error');
-                    hostVerificationFailed = msg.hostVerificationFailed === true;
-                    if (hostVerificationFailed) {
-                        passwordInput.value = '';
-                        passwordInput.disabled = true;
-                        passwordSubmitBtn.disabled = true;
-                        passwordSubmitBtn.textContent = 'Continue';
-                        hostTrustActions?.classList.remove('hidden');
+                    if (msg.hostVerificationFailed === true) {
+                        showHostVerificationFailure(msg.error || 'SSH host-key verification failed.');
                         break;
                     }
+                    backBtn.disabled = false;
+                    showPasswordFeedback(msg.error || 'Invalid password. Please try again.', 'error');
+                    skipBtn.disabled = false;
                     passwordInput.disabled = false;
                     passwordSubmitBtn.disabled = false;
                     passwordSubmitBtn.innerHTML = 'Verify Password';
@@ -124,19 +162,38 @@
 
             case 'registrationComplete':
                 if (msg.success) {
-                    statusText.textContent = 'mDNS service registered successfully!';
+                    registrationState.classList.remove('hidden');
+                    registrationState.classList.add('is-success');
+                    registrationStateIcon.className = 'codicon codicon-pass registration-state-icon';
+                    registrationStateTitle.textContent = 'mDNS service registered successfully!';
+                    registrationStateSubtitle.textContent = 'Z Toolkit can now find this device on your local network, even if its IP address changes.';
                 } else {
+                    if (msg.hostVerificationFailed === true) {
+                        showHostVerificationFailure(msg.error || 'SSH host-key verification failed.');
+                        break;
+                    }
                     statusText.textContent = msg.error || 'mDNS registration failed';
+                    registrationState.classList.add('hidden');
+                    registrationState.classList.remove('is-success');
+                    passwordEntryContent.classList.remove('hidden');
+                    backBtn.disabled = false;
+                    skipBtn.disabled = false;
                     
                     if (msg.allowRetry) {
                         // Show password section again for retry
                         document.getElementById('status-container').classList.add('hidden');
                         passwordSection.classList.remove('hidden');
+                        registrationState.classList.add('hidden');
+                        passwordEntryContent.classList.remove('hidden');
                         passwordInput.disabled = false;
                         passwordSubmitBtn.disabled = false;
                         passwordSubmitBtn.innerHTML = 'Verify Password';
                         passwordInput.value = '';
+                        showPasswordFeedback(msg.error || 'Invalid password. Please try again.', 'error');
                         passwordInput.focus();
+                    } else {
+                        passwordSection.classList.add('hidden');
+                        document.getElementById('status-container').classList.remove('hidden');
                     }
                 }
                 break;

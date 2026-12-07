@@ -253,7 +253,8 @@ describe('handleMessage — confirmDeviceType', () => {
             DnsRegistrationViewController.viewId(),
             {
                 device: expect.objectContaining({ fingerprint: updatedFingerprint }),
-                setupType: 'automatic'
+                setupType: 'automatic',
+                fromDeviceType: true
             },
             'editor'
         );

@@ -15,13 +15,17 @@ import { Device } from '../types/devices';
 /**
  * Build the SSH connect label VS Code's Remote-SSH extension uses to identify a target.
  * Devices on the default port connect via `user@host`; devices on a non-default port
- * connect via a stable alias registered in the user's SSH config.
+ * connect via `user@alias`, with a stable alias registered in the user's SSH config.
  */
 export function buildRemoteConnectLabel(device: Device): string {
     if (device.port === 22) {
         return `${device.username}@${device.host}`;
     }
 
+    return `${device.username}@${buildRemoteConnectAlias(device)}`;
+}
+
+export function buildRemoteConnectAlias(device: Device): string {
     const filteredHost = device.host.replaceAll(/[^a-zA-Z0-9_.-]/g, '');
     return `zgx-${filteredHost}-${device.port}`;
 }
@@ -55,5 +59,6 @@ export function extractConnectLabelFromRemoteAuthority(remoteAuthority: string |
  * Device it corresponds to, using the same label construction logic as `buildRemoteConnectLabel`.
  */
 export function findDeviceByConnectLabel(devices: Device[], connectLabel: string): Device | undefined {
-    return devices.find(device => buildRemoteConnectLabel(device) === connectLabel);
+    return devices.find(device => buildRemoteConnectLabel(device) === connectLabel)
+        ?? devices.find(device => device.port !== 22 && buildRemoteConnectAlias(device) === connectLabel);
 }

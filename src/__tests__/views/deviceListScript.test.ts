@@ -48,6 +48,57 @@ describe('Device List webview script', () => {
         expect(pairDevicesRule?.groups?.declarations).not.toMatch(/(?:height|line-height|min-block-size|padding-block)\s*:/);
     });
 
+    it('shows a visible keyboard focus indicator on Quick Links', () => {
+        const stylesheetPath = path.resolve(process.cwd(), 'src/views/devices/list/deviceList.css');
+        const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
+        const focusRule = stylesheet.match(/\.quick-links-item:focus-visible\s*\{(?<declarations>[^}]*)\}/);
+
+        expect(focusRule?.groups?.declarations).toMatch(/outline\s*:\s*[^;]*var\(--vscode-focusBorder\)/);
+    });
+
+    it('activates a Quick Link through its click handler, which native buttons also fire for Enter and Space', () => {
+        const badge = { remove: jest.fn() };
+        const clickListeners: (() => void)[] = [];
+        const quickLink = {
+            getAttribute: jest.fn((name: string) => (name === 'data-link' ? 'zrt-info' : null)),
+            classList: { contains: jest.fn(() => false) },
+            querySelector: jest.fn((selector: string) => (selector === '.quick-links-badge' ? badge : null)),
+            addEventListener: jest.fn((eventName: string, listener: () => void) => {
+                if (eventName === 'click') {
+                    clickListeners.push(listener);
+                }
+            })
+        };
+        const postMessage = jest.fn();
+        const documentMock = {
+            addEventListener: jest.fn((eventName: string, listener: () => void) => {
+                if (eventName === 'DOMContentLoaded') {
+                    listener();
+                }
+            }),
+            getElementById: jest.fn(() => null),
+            querySelector: jest.fn((selector: string) => (
+                selector === '.quick-links-item[data-link="zrt-info"]' ? quickLink : null
+            )),
+            querySelectorAll: jest.fn((selector: string) => (selector === '.quick-links-item' ? [quickLink] : []))
+        };
+        const context = {
+            acquireVsCodeApi: jest.fn(() => ({ postMessage })),
+            document: documentMock,
+            window: { addEventListener: jest.fn() }
+        };
+        const scriptPath = path.resolve(process.cwd(), 'src/views/devices/list/deviceList.js');
+        const script = fs.readFileSync(scriptPath, 'utf8');
+
+        vm.runInNewContext(script, context, { filename: scriptPath });
+
+        expect(clickListeners).toHaveLength(1);
+        clickListeners[0]();
+
+        expect(badge.remove).toHaveBeenCalled();
+        expect(postMessage).toHaveBeenCalledWith({ type: 'quick-links', link: 'zrt-info' });
+    });
+
     it('only animates the device the user explicitly checked, not unrelated devices in the same broadcast', () => {
         function createFakeItem(attributes: Record<string, string>) {
             const classes = new Set<string>();

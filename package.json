@@ -162,18 +162,18 @@
         "@types/semver": "7.8.0",
         "@types/ssh2": "^1.15.5",
         "@types/vscode": "1.102.x",
-        "@stylistic/eslint-plugin": "^5.10.0",
-        "@typescript-eslint/parser": "^8.72.1",
+        "@stylistic/eslint-plugin": "^6.0.1",
+        "@typescript-eslint/parser": "^8.74.0",
         "@vscode/test-electron": "^3.1.0",
-        "@vscode/vsce": "^4.1.0",
+        "@vscode/vsce": "^4.1.1",
         "@eslint/js": "^10.0.1",
         "esbuild": "^0.28.2",
-        "eslint": "^10.14.0",
+        "eslint": "^10.16.0",
         "jest": "^30.5.2",
         "mocha": "^12.0.3",
         "ts-jest": "^29.4.15",
         "typescript": "^6.0.3",
-        "typescript-eslint": "8.72.1",
+        "typescript-eslint": "8.74.0",
         "globals": "^17.13.0"
     },
     "dependencies": {
@@ -183,7 +183,7 @@
         "tinyglobby": "^0.2.17",
         "handlebars": "^4.7.9",
         "rwlock": "^5.0.0",
-        "ssh-config": "^5.0.3",
+        "ssh-config": "^5.3.1",
         "ssh2": "^1.17.0"
     },
     "overrides": {

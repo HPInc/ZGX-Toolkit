@@ -120,7 +120,7 @@ export class AutomaticSetupViewController extends BaseSetupViewController {
             this.logger.debug('SSH key generated or already exists', { keyPath: keyInfo.keyPath });
 
             // Step 2: Open terminal with the copy command
-            await this.connectionService.openTerminalForKeyCopy(device);
+            await this.connectionService.openTerminalForKeyCopy(device, keyInfo.publicKey);
 
             // Notify UI that terminal is open
             this.sendMessageToWebview({ 

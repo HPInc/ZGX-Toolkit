@@ -24,6 +24,7 @@ export class DnsRegistrationViewController extends BaseViewController {
     private readonly deviceService: DeviceService;
     private currentDevice?: Device;
     private setupType?: 'automatic' | 'manual' | 'migration';
+    private fromDeviceType = false;
     private checkTimeoutHandle?: NodeJS.Timeout;
     private navigationTimeoutHandle?: NodeJS.Timeout;
     private isDisposed = false;
@@ -49,7 +50,7 @@ export class DnsRegistrationViewController extends BaseViewController {
         this.clientScript = this.loadTemplate('setup/dnsRegistration/dnsRegistration.js');
     }
 
-    async render(params?: { device: Device; setupType?: 'automatic' | 'manual' | 'migration' }, nonce?: string): Promise<string> {
+    async render(params?: { device: Device; setupType?: 'automatic' | 'manual' | 'migration'; fromDeviceType?: boolean }, nonce?: string): Promise<string> {
         this.logger.debug('Rendering mDNS registration view', { device: params?.device?.name });
 
         if (!params?.device) {
@@ -60,19 +61,21 @@ export class DnsRegistrationViewController extends BaseViewController {
         // Store device and setup type for message handling
         this.currentDevice = params.device;
         this.setupType = params.setupType;
+        this.fromDeviceType = params.fromDeviceType ?? false;
         this.hostVerificationFailed = false;
 
         const html = this.renderTemplate(this.template, {
-            deviceName: params.device.name
+            deviceName: params.device.name,
+            username: params.device.username
         });
 
         // Show password prompt for DNS registration
-        this.checkTimeoutHandle = setTimeout(async () => {
+        this.checkTimeoutHandle = setTimeout(() => {
             if (this.isDisposed) {
                 return;
             }
             try {
-                await this.showPasswordPrompt();
+                this.showPasswordPrompt();
             } catch (error) {
                 if (this.isDisposed) {
                     return;
@@ -100,7 +103,7 @@ export class DnsRegistrationViewController extends BaseViewController {
     /**
      * Show password prompt for DNS registration
      */
-    private async showPasswordPrompt(): Promise<void> {
+    private showPasswordPrompt(): void {
         if (!this.currentDevice) {
             return;
         }
@@ -127,9 +130,33 @@ export class DnsRegistrationViewController extends BaseViewController {
             await this.handlePasswordValidation(message.password);
         } else if (message.type === 'cancel') {
             await this.navigateTo(DeviceManagerViewController.viewId());
+        } else if (message.type === 'back') {
+            await this.navigateBack(this.currentDevice);
+        } else if (message.type === 'skipDnsRegistration') {
+            if (this.hostVerificationFailed) {
+                this.logger.warn('Cannot skip mDNS registration after SSH host-key verification failure');
+                return;
+            }
+            await this.deviceService.updateDevice(this.currentDevice.id, { dnsRegistrationSkipped: true });
+            this.currentDevice.dnsRegistrationSkipped = true;
+            await this.navigateToSuccess();
         } else {
             this.logger.debug('Unhandled message type in mDNS registration', { type: message.type });
         }
+    }
+
+    private async navigateBack(device: Device): Promise<void> {
+        let target: string;
+        if (this.setupType === 'migration') {
+            target = DeviceManagerViewController.viewId();
+        } else if (this.hostVerificationFailed) {
+            target = this.setupType === 'manual' ? SETUP_VIEW_IDS.manual : SETUP_VIEW_IDS.automatic;
+        } else if (this.fromDeviceType || this.setupType !== 'manual') {
+            target = SETUP_VIEW_IDS.detectDeviceType;
+        } else {
+            target = SETUP_VIEW_IDS.manual;
+        }
+        await this.navigateTo(target, { device, setupType: this.setupType }, 'editor');
     }
 
     /**
@@ -269,8 +296,10 @@ export class DnsRegistrationViewController extends BaseViewController {
 
         // Persist changes to device store
         await this.deviceService.updateDevice(this.currentDevice.id, {
-            dnsInstanceName: registrationResult.deviceIdentifier
+            dnsInstanceName: registrationResult.deviceIdentifier,
+            dnsRegistrationSkipped: false
         });
+        this.currentDevice.dnsRegistrationSkipped = false;
 
         // Notify webview of success
         this.sendMessageToWebview({
@@ -300,6 +329,17 @@ export class DnsRegistrationViewController extends BaseViewController {
             message: registrationResult.message
         });
 
+        if (registrationResult.hostVerificationFailed) {
+            this.hostVerificationFailed = true;
+            this.sendMessageToWebview({
+                type: 'registrationComplete',
+                success: false,
+                hostVerificationFailed: true,
+                error: `Device identity could not be verified. No password was sent over the failed connection. Verify the device's SSH host-key fingerprint through a trusted channel before updating its known-hosts entry.\n\n${registrationResult.message || 'SSH host-key verification failed.'}`
+            });
+            return;
+        }
+
         const isInvalidPassword = registrationResult.errorType === 'invalid_password';
         
         if (isInvalidPassword) {
@@ -322,6 +362,10 @@ export class DnsRegistrationViewController extends BaseViewController {
      * Navigate to success view or device manager
      */
     private async navigateToSuccess(): Promise<void> {
+        if (this.hostVerificationFailed) {
+            this.logger.warn('Cannot complete setup after SSH host-key verification failure');
+            return;
+        }
         if (!this.currentDevice) {
             return;
         }

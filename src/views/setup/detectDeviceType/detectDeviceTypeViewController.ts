@@ -220,7 +220,7 @@ export class DetectDeviceTypeViewController extends BaseViewController {
         // setupType is forwarded so DnsRegistrationViewController can decide where to navigate next (automatic vs manual flow)
         await this.navigateTo(
             DnsRegistrationViewController.viewId(),
-            { device: updatedDevice, setupType: this.setupType },
+            { device: updatedDevice, setupType: this.setupType, fromDeviceType: true },
             'editor'
         );
     }

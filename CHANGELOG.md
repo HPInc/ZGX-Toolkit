@@ -1,9 +1,28 @@
+# Version 1.3813 → v1.38.28 (December 2026)
+
+## What's New
+
+### Bug Fixes
+Validate fields for device card on updates instead of just on Setup
+
+Encode public key in base64 before sending over SSH terminal for device Setup
+
+Add "Skip mDNS" and "Back" buttons for device Setup.
+
+Add event listener for Settings opt-out for Telemetry and Logging levels so extension doesn't need to be restarted to pick up changes
+
+Explicitly use the username for SSH connections instead of using the `User` value in ssh_config. This fixes a bug where the old username was being used even after a device card was updated after Setup. This also enables another user to be created for a device with a separate device card.
+
+Quick Links in the sidebar are included in keyboard navigation with TAB
+
+Recreate `id_ed25519.pub` if missing.
+
 # Version v1.38.8 → v1.38.12 (November 2026)
 
 ## What's New
 
 ### Bug Fixes
-Enable fitering of runtimes for Ciphers, KexAlgorithms, and HostKeyAlgorithms for ssh2. Also add in support for the algorithm configuration modifiers ^, +, -. This allows the macOS to successfully connect with its default ssh configuration.
+Enable filtering of runtimes for Ciphers, KexAlgorithms, and HostKeyAlgorithms for ssh2. Also add in support for the algorithm configuration modifiers ^, +, -. This allows the macOS to successfully connect with its default SSH configuration.
 
 # Version v1.38.4 → v1.38.8 (October 2026)
 
@@ -25,7 +44,7 @@ To help identify which devices are reachable, you can perform an SSH ping using 
 Users can configure automatic device reachability checks inside Visual Studio Code Settings -> Z Toolkit -> Reachability. 
 
 ### Per Device sudo password handling for pair/unpair workflows
-Seperate passwords for devices can now be used for ConnectX Device Pairing
+Separate passwords for devices can now be used for ConnectX Device Pairing
 
 ### Allow Z Runtime (ZRT) to install on x86 machines
 Z Runtime can now be installed on x86/64 Ubuntu machines. Windows is not supported.

@@ -19,6 +19,7 @@ import { ITelemetryService, TelemetryEventType } from '../types/telemetry';
 import { telemetryService } from './telemetryService';
 import { deviceDiscoveryService, DeviceDiscoveryService } from './deviceDiscoveryService';
 import { BACKGROUND_UPDATER_INTERVAL, MILLISECONDS_PER_MINUTE } from '../constants/time';
+import { validateDeviceConfig } from '../utils/deviceValidation';
 
 /**
  * Configuration for the DeviceService.
@@ -110,7 +111,7 @@ export class DeviceService {
      * @param id device identifier
      * @param updates Partial device data to merge
      * @returns Promise resolving when update is complete
-     * @throws Error if device is not found
+     * @throws Error if device is not found or the updated configuration is invalid
      */
     public async updateDevice(id: string, updates: Partial<Device>): Promise<void> {
         logger.info('Updating device', { id, updates: Object.keys(updates) });
@@ -126,6 +127,8 @@ export class DeviceService {
                         reject(new Error(msg));
                         return;
                     }
+
+                    this.validateDeviceConfig({ ...device, ...updates }, id);
 
                     // Update in store
                     const success = this.config.store.update(id, updates);
@@ -243,38 +246,19 @@ export class DeviceService {
     }
 
     /**
-     * Validate device configuration before creation.
+     * Validate device configuration before creation or update.
      * 
      * @param config device configuration to validate
      * @throws Error if configuration is invalid
      */
-    private validateDeviceConfig(config: DeviceConfig): void {
-        const errors: string[] = [];
+    private validateDeviceConfig(config: DeviceConfig, deviceId?: string): void {
+        validateDeviceConfig(config);
 
-        if (!config.name || config.name.trim().length === 0) {
-            errors.push('invalid device name');
-        }
-
-        if (!config.host || this.validateHost(config.host) === false) {
-            errors.push('invalid device host');
-        }
-
-        if (!config.username || this.validateUsername(config.username) === false) {
-            errors.push('invalid username');
-        }
-
-        if (!config.port || this.validatePort(config.port) === false) {
-            errors.push('invalid port number (must be between 1 and 65535)');
-        }
-
-        if (errors.length > 0) {
-            const errorMessage = `Invalid device configuration: ${errors.join(', ')}`;
-            logger.warn('device configuration validation failed', { errors });
-            throw new Error(errorMessage);
-        }
-
-        // Check for duplicate names
-        const existing = this.config.store.getAll().find(d => d.name === config.name);
+        // Existing duplicate names must not prevent unrelated updates or repairs.
+        const currentDevice = deviceId ? this.config.store.get(deviceId) : undefined;
+        const existing = currentDevice?.name === config.name
+            ? undefined
+            : this.config.store.getAll().find(d => d.id !== deviceId && d.name === config.name);
         if (existing) {
             const error = `A device with the name "${config.name}" already exists`;
             logger.warn('Duplicate device name', { name: config.name });
@@ -366,76 +350,6 @@ export class DeviceService {
             this.config.telemetry.trackError({ eventType: TelemetryEventType.Error, error: error as Error, context: 'device.connect' });
             throw error;
         }
-    }
-
-    /**
-     * Validates username to prevent SSH injection attacks.
-     * Allows alphanumeric characters, dash, underscore, period, backslash, and @.
-     * Disallows spaces and leading "..".
-     */
-    private validateUsername(username: string): boolean {
-        if (!username || typeof username !== 'string') {
-            return false;
-        }
-        
-        // Disallow spaces
-        if (/\s/.test(username)) {
-            return false;
-        }
-        
-        // Disallow leading ".."
-        if (username.startsWith('..')) {
-            return false;
-        }
-        
-        // Allow alphanumeric, dash, underscore, period, backslash, and @
-        // Note: @ is valid in usernames but will be escaped when used in SSH commands
-        return /^[a-zA-Z0-9._\-\\@]+$/.test(username);
-    }
-
-    /**
-     * Validates hostname/IP address to prevent injection attacks.
-     * Allows valid hostnames, IPv4, and IPv6 addresses.
-     */
-    private validateHost(host: string): boolean {
-        if (!host || typeof host !== 'string') {
-            return false;
-        }
-        
-        // Remove leading/trailing whitespace
-        host = host.trim();
-        
-        // Check for empty or too long hostname
-        if (host.length === 0 || host.length > 253) {
-            return false;
-        }
-        
-        // Check if it's a valid IPv4 address using Node.js built-in function
-        if (net.isIPv4(host)) {
-            return true;
-        }
-        
-        // Check if it's a valid IPv6 address using Node.js built-in function
-        if (net.isIPv6(host)) {
-            return true;
-        }
-        
-        // Valid hostname pattern (RFC 1123)
-        const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
-        
-        // Check if it matches valid hostname pattern
-        if (hostnameRegex.test(host)) {
-            return true;
-        }
-        
-        return false;
-    }
-
-    /**
-     * Validates SSH port number.
-     */
-    private validatePort(port: number): boolean {
-        return Number.isInteger(port) && port >= 1 && port <= 65535;
     }
 
     /**

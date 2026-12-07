@@ -178,6 +178,17 @@ describe('DeviceService', () => {
             expect(device.host).toBe('example.com');
         });
 
+        it('should reject a host containing command substitution on creation', async () => {
+            await expect(service.createDevice({
+                name: 'Test device',
+                host: '127.0.0.1$(touch /tmp/ztk_inj_add)',
+                username: 'test-gb2',
+                port: 22,
+                useKeyAuth: true
+            })).rejects.toThrow('invalid device host');
+            expect(store.count()).toBe(0);
+        });
+
         it('should reject username with spaces', async () => {
             const config: DeviceConfig = {
                 name: 'Test device',
@@ -324,6 +335,66 @@ describe('DeviceService', () => {
             const updated = store.get(device.id);
             expect(updated?.name).toBe('Updated Name');
             expect(updated?.host).toBe(originalHost); // Should not change
+        });
+
+        it.each([
+            [{ host: '127.0.0.1$(touch /tmp/ztk_inj_a_ok)' }, 'invalid device host'],
+            [{ host: 'example.com`malicious`' }, 'invalid device host'],
+            [{ host: 'example.com;malicious' }, 'invalid device host'],
+            [{ host: 'example.com|malicious' }, 'invalid device host'],
+            [{ host: 'example.com\n' }, 'invalid device host'],
+            [{ username: 'user;echo injected' }, 'invalid username'],
+            [{ username: 'user\n' }, 'invalid username'],
+            [{ port: 65536 }, 'invalid port number'],
+            [{ name: '  ' }, 'invalid device name']
+        ])('rejects invalid updates without modifying the device', async (updates, message) => {
+            const device = await createTestDevice(service);
+
+            await expect(service.updateDevice(device.id, updates)).rejects.toThrow(message);
+            expect(store.get(device.id)).toEqual(device);
+        });
+
+        it('allows valid partial updates and keeps the existing device name', async () => {
+            const device = await createTestDevice(service);
+
+            await service.updateDevice(device.id, { host: '::1', username: 'DOMAIN\\user', port: 2222 });
+
+            expect(store.get(device.id)).toMatchObject({
+                name: device.name, host: '::1', username: 'DOMAIN\\user', port: 2222
+            });
+        });
+
+        it('rejects renaming a device to another device name', async () => {
+            const device = await createTestDevice(service);
+            const other = await service.createDevice({
+                name: 'Other device', host: 'example.com', username: 'user', port: 22, useKeyAuth: true
+            });
+
+            await expect(service.updateDevice(device.id, { name: other.name })).rejects.toThrow(
+                'A device with the name "Other device" already exists'
+            );
+            expect(store.get(device.id)).toEqual(device);
+        });
+
+        it('allows repairing a previously stored invalid host', async () => {
+            const device = await createTestDevice(service);
+            store.update(device.id, { host: '127.0.0.1$(malicious)' });
+
+            await service.updateDevice(device.id, { host: 'example.com' });
+
+            expect(store.get(device.id)?.host).toBe('example.com');
+        });
+
+        it('allows updates to previously saved devices with duplicate names', async () => {
+            const device = await createTestDevice(service);
+            const other = await service.createDevice({
+                name: 'Other device', host: 'example.com', username: 'user', port: 22, useKeyAuth: true
+            });
+            store.update(other.id, { name: device.name });
+
+            await service.updateDevice(device.id, { host: 'example.com' });
+
+            expect(store.get(device.id)?.host).toBe('example.com');
         });
     });
 

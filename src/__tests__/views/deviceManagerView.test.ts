@@ -988,17 +988,19 @@ describe('DeviceManagerView', () => {
             );
         });
 
-        it('should handle register-dns message', async () => {
+        it('keeps the registration action available after skipping mDNS', async () => {
             const setupDevice = { 
                 ...mockDevice, 
                 isSetup: true,
                 useKeyAuth: true,
+                dnsRegistrationSkipped: true,
                 keySetup: {
                     keyGenerated: true,
                     keyCopied: true,
                     connectionTested: true
                 }
             };
+            expect((view as any).needsDnsRegistration(setupDevice)).toBe(true);
             mockService.getDevice.mockResolvedValue(setupDevice);
 
             await view.handleMessage({
@@ -1318,6 +1320,7 @@ describe('DeviceManagerView', () => {
             const error = new Error('Update failed');
             mockService.updateDevice.mockRejectedValue(error);
 
+            await view.handleMessage({ type: 'device-form-state', mode: 'edit', deviceId: 'test-1' });
             await view.handleMessage({
                 type: 'update-device',
                 id: 'test-1',
@@ -1329,6 +1332,7 @@ describe('DeviceManagerView', () => {
                 error: 'Update failed'
             });
             expect(mockLogger.error).toHaveBeenCalledWith('Failed to update device', { error, id: 'test-1' });
+            expect((view as any).lastRenderParams).toEqual({ editDeviceId: 'test-1' });
         });
 
         it('should handle non-Error exceptions in update', async () => {

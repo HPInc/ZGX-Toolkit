@@ -6,27 +6,38 @@
 <div class="container">
     <div class="header">
         <h1>🔧 mDNS Service Registration</h1>
-        <p>Setting up mDNS service discovery for <strong>{{deviceName}}</strong></p>
+        <p>Setting up a secure mDNS service discovery for <strong>{{deviceName}}</strong></p>
     </div>
 
     <div class="description-section">
-        <p>To manage your device on your local network, we need to enable secure mDNS (multicast DNS) discovery. This allows the extension to locate the device if its IP address changes. This only affects your local network, never external DNS servers or the internet.</p>
+        <p>Enable optional mDNS (multicast DNS) discovery to help Z Toolkit find your device if its IP address changes. This only affects your local network, not external DNS servers or the internet. You can skip this step and enable it later from Device Manager.</p>
     </div>
 
     <div class="password-section hidden" id="password-section">
         <div class="password-prompt">
             <p><strong>Sudo Password Required</strong></p>
-            <p>Admin privileges are required. To complete setup, please enter your password for <strong>{{deviceName}}</strong>.</p>
-            <div class="password-input-container">
-                <input type="password" id="password-input" class="password-input" placeholder="Enter your password for {{deviceName}}" />
-                <button id="password-submit-btn" class="btn btn-primary">Continue</button>
+            <p>Admin privileges are required to register mDNS. Enter your sudo password for <strong>{{username}}</strong>, or skip this step.</p>
+            <div id="password-entry-content">
+                <div class="password-input-container">
+                    <input type="password" id="password-input" class="password-input" placeholder="Enter your password for {{username}}" />
+                </div>
+                <p class="password-info"><span class="info-icon" title="Security notice" aria-hidden="true">ℹ️</span> Your password is sent securely to your device over an encrypted SSH connection. It is never stored or shared.</p>
+                <div class="password-feedback" id="password-feedback" role="alert"></div>
             </div>
-            <p class="password-info"><span class="info-icon" title="Security notice">ℹ️</span> Your password is sent over encrypted SSH only after the device's host key is verified and never stored or shared.</p>
-            <div class="password-feedback" id="password-feedback" role="alert"></div>
             <div id="host-trust-actions" class="hidden">
                 <p><a href="https://github.com/HPInc/ZGX-Toolkit/wiki/SSH-Host-Key-Troubleshooting" target="_blank" rel="noopener noreferrer">SSH Host Key Troubleshooting</a></p>
                 <button id="host-trust-return-btn" class="btn btn-secondary"><span class="codicon codicon-arrow-left" aria-hidden="true"></span> Return to Device Manager</button>
             </div>
+            <output id="registration-state" class="registration-state hidden" aria-live="polite">
+                <span id="registration-state-icon" class="codicon codicon-sync registration-state-icon registration-state-icon-progress" aria-hidden="true"></span>
+                <span id="registration-state-title" class="registration-state-title">Registering mDNS service...</span>
+                <span id="registration-state-subtitle" class="registration-state-subtitle">Registering in progress. This only takes a few seconds.</span>
+            </output>
+        </div>
+        <div class="actions">
+            <button id="back-btn" class="btn btn-secondary">Back</button>
+            <button id="skip-btn" class="btn btn-secondary">Skip mDNS</button>
+            <button id="password-submit-btn" class="btn btn-primary">Verify Password</button>
         </div>
     </div>
 

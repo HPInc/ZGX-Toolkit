@@ -86,11 +86,14 @@ export class SetupSuccessViewController extends BaseViewController {
         }
 
         const setup = this.setupMessages[setupType];
+        const message = params.device.dnsRegistrationSkipped
+            ? "mDNS setup was skipped. You can still connect using the device's IP address."
+            : setup.message;
 
         const html = this.renderTemplate(this.template, {
-            icon: setup.icon,
+            icon: setupType === 'automatic' ? '' : setup.icon,
             title: setup.title,
-            message: setup.message,
+            message,
             deviceName: params.device.name,
             deviceId: params.device.id
         });

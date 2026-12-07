@@ -140,6 +140,10 @@ export interface RegisterDnsMessage {
     id: string;
 }
 
+export interface SkipDnsRegistrationMessage {
+    type: 'skipDnsRegistration';
+}
+
 /**
  * Pairing details message to navigate to the pair details view.
  */
@@ -622,6 +626,7 @@ export type Message =
   | SelectDeviceMessage
   | ManageAppsMessage
   | RegisterDnsMessage
+  | SkipDnsRegistrationMessage
   | PairingDetailsMessage
   | UnpairDevicesMessage
   | UpdateAppsMessage

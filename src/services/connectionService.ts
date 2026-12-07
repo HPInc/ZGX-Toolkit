@@ -16,13 +16,15 @@ import { ChildProcess, spawn, SpawnOptions } from 'node:child_process';
 import { Device } from '../types/devices';
 import { ActiveSessionEntry } from '../types/remoteSession';
 import { logger } from '../utils/logger';
-import { buildRemoteConnectLabel } from '../utils/remoteConnectLabel';
+import { buildRemoteConnectAlias, buildRemoteConnectLabel } from '../utils/remoteConnectLabel';
 import { REMOTE_SESSION_CONFIRMATION_TIMEOUT_MS, STALE_SESSION_THRESHOLD_MS } from '../constants/time';
 import { DnsServiceRegistrationResult, dnsServiceRegistration } from './dnsRegistrationService';
 import { remoteSessionRegistryService } from './remoteSessionRegistryService';
 import { SSHHostVerificationError } from '../utils/sshHostVerifier';
+import { validateDeviceConfig } from '../utils/deviceValidation';
 
 type TrustedSshBinaryName = 'ssh' | 'ssh-keygen';
+const SSH_PUBLIC_KEY_RECOVERY_TIMEOUT_MS = 5000;
 
 /**
  * Platform-specific information for command generation.
@@ -150,7 +152,7 @@ export class ConnectionService {
     
     
     /**
-     * Generate SSH key pair if it doesn't exist.
+     * Generate an SSH key pair or recover a missing public key.
      * Uses ed25519 for modern security.
      * 
      * @returns SSH key information or null if generation failed
@@ -216,8 +218,15 @@ export class ConnectionService {
                 });
             }
 
-            // Read the public key
-            const publicKey = fs.readFileSync(publicKeyPath, 'utf8').trim();
+            let publicKey: string;
+            try {
+                publicKey = fs.readFileSync(publicKeyPath, 'utf8').trim();
+            } catch (error) {
+                if (!keyExists || !(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                    throw error;
+                }
+                publicKey = await this.recoverSSHPublicKey(keyPath, publicKeyPath);
+            }
 
             return {
                 keyPath,
@@ -230,6 +239,51 @@ export class ConnectionService {
                 `Failed to generate SSH key: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
             return null;
+        }
+    }
+
+    private async recoverSSHPublicKey(keyPath: string, publicKeyPath: string): Promise<string> {
+        logger.info('Recovering missing SSH public key');
+
+        try {
+            const publicKey = await new Promise<string>((resolve, reject) => {
+                // An explicit empty passphrase makes ssh-keygen fail instead of prompting.
+                const keygenProcess = this.spawnTrustedBinary('ssh-keygen', ['-y', '-f', keyPath, '-P', ''], {
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                    windowsHide: true,
+                    signal: AbortSignal.timeout(SSH_PUBLIC_KEY_RECOVERY_TIMEOUT_MS)
+                });
+                let stdout = '';
+                let stderr = '';
+                keygenProcess.stdout?.on('data', (data) => { stdout += data.toString(); });
+                keygenProcess.stderr?.on('data', (data) => { stderr += data.toString(); });
+                keygenProcess.on('error', reject);
+                keygenProcess.on('close', (code) => {
+                    const derivedKey = stdout.trim();
+                    if (code !== 0) {
+                        reject(new Error(`ssh-keygen -y failed with exit code ${code}: ${stderr.trim()}`));
+                    } else if (derivedKey) {
+                        resolve(derivedKey);
+                    } else {
+                        reject(new Error('ssh-keygen -y returned no public key'));
+                    }
+                });
+            });
+
+            try {
+                fs.writeFileSync(publicKeyPath, `${publicKey}\n`, { encoding: 'utf8', flag: 'wx' });
+                return publicKey;
+            } catch (error) {
+                if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+                    return fs.readFileSync(publicKeyPath, 'utf8').trim();
+                }
+                throw error;
+            }
+        } catch (error) {
+            throw new Error(
+                'Could not restore id_ed25519.pub from the existing private key. Restore the matching public key and retry, or use manual setup.',
+                { cause: error }
+            );
         }
     }
 
@@ -295,36 +349,27 @@ export class ConnectionService {
     }
 
     /**
-     * Generate platform-specific SSH key copy command.
+     * Generate SSH arguments for copying a public key.
      * 
      * @param device The device to copy the key to
-     * @returns The command string to execute
+     * @param publicKey The public key to install
+     * @returns Arguments for the SSH executable
      */
-    public generateSSHKeyCopyCommand(device: Device): string {
-        const platformInfo = this.getPlatformInfo();
-        const keyName = 'id_ed25519';
-        const sshDir = path.join(os.homedir(), '.ssh');
-        const publicKeyPath = path.join(sshDir, `${keyName}.pub`);
-
-        const sshTarget = device.port === 22
-            ? `ssh ${device.username}@${device.host}`
-            : `ssh -p ${device.port} ${device.username}@${device.host}`;
-
-        const remoteCommands = 'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys';
-
-        switch (platformInfo.type) {
-            case 'cmd':
-                return `type "${publicKeyPath}" | ${sshTarget} "${remoteCommands}"`;
-
-            case 'powershell':
-                return `Get-Content "${publicKeyPath}" -Raw | ${sshTarget} "${remoteCommands}"`;
-
-            case 'bash':
-            case 'zsh':
-            case 'other':
-            default:
-                return `cat "${publicKeyPath}" | ${sshTarget} "${remoteCommands}"`;
+    public generateSSHKeyCopyCommand(device: Device, publicKey: string): string[] {
+        validateDeviceConfig(device);
+        if (!publicKey) {
+            throw new Error('Cannot copy an empty SSH public key');
         }
+
+        // Only base64 characters enter the remote shell command, including for key comments.
+        const encodedKey = Buffer.from(`${publicKey}\n`, 'utf8').toString('base64');
+        const remoteCommand = `mkdir -p ~/.ssh && printf '%s' '${encodedKey}' | base64 -d >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`;
+        const args = ['-l', device.username];
+        if (device.port !== 22) {
+            args.push('-p', device.port.toString());
+        }
+        args.push('--', device.host, remoteCommand);
+        return args;
     }
 
     /**
@@ -771,7 +816,7 @@ export class ConnectionService {
             return connectLabel;
         }
 
-        await this.ensureSSHConfigEntry(connectLabel, device);
+        await this.ensureSSHConfigEntry(buildRemoteConnectAlias(device), device);
         return connectLabel;
     }
 
@@ -810,29 +855,29 @@ export class ConnectionService {
     }
 
     /**
-     * Open a terminal and execute an SSH key copy command.
+     * Open a terminal running SSH directly to copy the public key.
      * Returns the terminal for the user to enter their password.
      * 
      * @param device The device to copy the key to
+     * @param publicKey The public key to install
      * @returns The VS Code terminal instance
      */
-    public async openTerminalForKeyCopy(device: Device): Promise<vscode.Terminal> {
+    public async openTerminalForKeyCopy(device: Device, publicKey: string): Promise<vscode.Terminal> {
         logger.info('Opening terminal for SSH key copy', { device: device.name });
 
-        const copyCommand = this.generateSSHKeyCopyCommand(device);
-        logger.debug('SSH key copy command generated', {
-            commandPreview: copyCommand.substring(0, 50) + '...'
-        });
+        const args = this.generateSSHKeyCopyCommand(device, publicKey);
+        const sshPath = this.resolveTrustedBinary('ssh');
 
         const terminal = vscode.window.createTerminal({
             name: `SSH Auto Setup - ${device.name}`,
+            shellPath: sshPath,
+            shellArgs: args,
             hideFromUser: false
         });
 
         terminal.show();
-        terminal.sendText(copyCommand);
 
-        logger.info('Terminal created and command sent', { device: device.name });
+        logger.info('SSH key copy terminal created', { device: device.name });
 
         return terminal;
     }
@@ -844,6 +889,7 @@ export class ConnectionService {
      * @returns Object containing commands for different platforms
      */
     public generateManualSetupCommands(device: Device): ManualSSHCommands {
+        validateDeviceConfig(device);
         const homeDir = os.homedir();
         const sshDir = path.join(homeDir, '.ssh');
         const sshDirExists = fs.existsSync(sshDir);

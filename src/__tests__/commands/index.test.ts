@@ -209,8 +209,8 @@ describe('Command Handlers', () => {
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
 
-            expect(logger.setLevel).toHaveBeenCalledWith(LogLevel.DEBUG);
             expect(configService.setLogLevel).toHaveBeenCalledWith(LogLevel.DEBUG);
+            expect(logger.setLevel).not.toHaveBeenCalled();
         });
 
         it('should set log level to ERROR when selected', async () => {
@@ -219,7 +219,6 @@ describe('Command Handlers', () => {
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
 
-            expect(logger.setLevel).toHaveBeenCalledWith(LogLevel.ERROR);
             expect(configService.setLogLevel).toHaveBeenCalledWith(LogLevel.ERROR);
         });
 
@@ -229,7 +228,6 @@ describe('Command Handlers', () => {
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
 
-            expect(logger.setLevel).toHaveBeenCalledWith(LogLevel.WARN);
             expect(configService.setLogLevel).toHaveBeenCalledWith(LogLevel.WARN);
         });
 
@@ -239,7 +237,6 @@ describe('Command Handlers', () => {
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
 
-            expect(logger.setLevel).toHaveBeenCalledWith(LogLevel.INFO);
             expect(configService.setLogLevel).toHaveBeenCalledWith(LogLevel.INFO);
         });
 
@@ -249,7 +246,6 @@ describe('Command Handlers', () => {
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
 
-            expect(logger.setLevel).toHaveBeenCalledWith(LogLevel.TRACE);
             expect(configService.setLogLevel).toHaveBeenCalledWith(LogLevel.TRACE);
         });
 
@@ -288,6 +284,8 @@ describe('Command Handlers', () => {
       
             const handler = commandHandlers.get(COMMANDS.SET_LOG_LEVEL);
             await handler?.();
+
+            expect(logger.setLevel).not.toHaveBeenCalled();
 
             expect(logger.error).toHaveBeenCalledWith('Failed to set log level', { error });
             expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
@@ -352,6 +350,18 @@ describe('Command Handlers', () => {
 
             expect(configService.setTelemetryEnabled).toHaveBeenCalledWith(false);
             expect(telemetryService.setEnabled).toHaveBeenCalledWith(false);
+        });
+
+        it('keeps telemetry disabled when the global setting is off', async () => {
+            (configService.getTelemetryEnabled as jest.Mock).mockReturnValue(false);
+            (vscode.env.isTelemetryEnabled as any) = false;
+            try {
+                await commandHandlers.get(COMMANDS.TOGGLE_TELEMETRY)?.();
+                expect(configService.setTelemetryEnabled).toHaveBeenCalledWith(true);
+                expect(telemetryService.setEnabled).toHaveBeenCalledWith(false);
+            } finally {
+                (vscode.env.isTelemetryEnabled as any) = true;
+            }
         });
 
         it('should show confirmation message when enabling with note', async () => {

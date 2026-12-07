@@ -58,6 +58,16 @@ npm run test:unit:coverage
 
 The coverage report will be generated in the `coverage/` directory. Open `coverage/lcov-report/index.html` in a browser to view detailed coverage information.
 
+**Verify automatic SSH key recovery:**
+
+```powershell
+node .\node_modules\jest\bin\jest.js --runInBand --runTestsByPath src\__tests__\services\connectionService.test.ts src\__tests__\views\setupViews.test.ts
+```
+
+For a manual smoke test, use a disposable OS account or VM with system OpenSSH and no personal SSH keys. Create an unencrypted `id_ed25519` key pair in that account's `.ssh` directory. Record the public key fingerprint (`ssh-keygen -lf` on the `.pub` file) and hash the private key, then move only the `.pub` file out of `.ssh`. Start Automatic SSH Key Setup for a test device. Check that the key-copy terminal opens, the recreated `.pub` has the original fingerprint, and the private key hash is unchanged. You can stop before copying the key to the device.
+
+Repeat with a passphrase-protected disposable key. With no `.pub` present, automatic setup should report how to proceed without prompting for the key's passphrase, opening a key-copy terminal, or modifying the private key.
+
 ### Integration Tests
 
 Integration tests run the extension in a real VS Code environment to test end-to-end functionality.
@@ -226,7 +236,7 @@ The CI pipeline runs:
 
 - `jest.config.js` - Jest unit test configuration
 - `tsconfig.json` - TypeScript configuration for production code
-- `.eslintrc.js` - ESLint configuration for code quality
+- `eslint.config.mjs` - ESLint configuration for code quality
 
 ## Additional Resources
 

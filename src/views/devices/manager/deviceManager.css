@@ -689,9 +689,6 @@
 
 /* Paired badge row below icons on device cards */
 .paired-badge-row {
-    position: absolute;
-    top: 40px;
-    right: 15px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -739,12 +736,18 @@
     padding-right: 60px;
 }
 
-.device-card-icons {
+.device-card-status-area {
     position: absolute;
-    top: 15px;
-    right: 15px;
+    top: var(--spacing-sm);
+    right: var(--spacing-md);
     display: flex;
+    flex-direction: column;
+    align-items: flex-end;
     gap: var(--spacing-sm);
+}
+
+.device-card-status-area .device-status {
+    position: static;
 }
 
 .device-card-icon {

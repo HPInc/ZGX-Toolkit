@@ -23,23 +23,23 @@
     data-reachability-checking="{{reachabilityChecking}}"
     data-reachability-checked-at="{{reachabilityCheckedAt}}"
     data-reachability-explicit="{{reachabilityExplicit}}">
-    <div class="device-status device-status-{{deviceStatus}}" data-device-status>
-        <span class="device-status-dot" aria-hidden="true"></span>
-        <span data-device-status-label>{{deviceStatusLabel}}</span>
-    </div>
-    <div class="device-card-icons">
+    <div class="device-card-status-area">
+        <div class="device-status device-status-{{deviceStatus}}" data-device-status>
+            <span class="device-status-dot" aria-hidden="true"></span>
+            <span data-device-status-label>{{deviceStatusLabel}}</span>
+        </div>
         {{#if needsDnsRegistration}}
         <button class="device-card-icon dns-warning-icon" data-action="register-dns" data-id="{{id}}" title="mDNS service not registered. Click to register for device discovery.">
             <i class="codicon codicon-warning"></i>
         </button>
         {{/if}}
+        {{#if isPaired}}
+        <div class="paired-badge-row">
+            <i class="codicon codicon-link"></i>
+            <span>Paired</span>
+        </div>
+        {{/if}}
     </div>
-    {{#if isPaired}}
-    <div class="paired-badge-row">
-        <i class="codicon codicon-link"></i>
-        <span>Paired</span>
-    </div>
-    {{/if}}
     <h3>{{name}}</h3>
     <div class="device-details">
         <div><strong>Host:</strong> {{host}}:{{port}}</div>

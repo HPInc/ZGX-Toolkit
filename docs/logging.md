@@ -2,6 +2,12 @@
 
 The Z Toolkit extension maintains detailed logs to help troubleshoot connection issues, device discovery problems, and application installation errors.
 
+## Changing the Log Level
+
+Change **Z Toolkit: Log Level** (`zToolkit.logLevel`) in VS Code Settings or run **Z Toolkit: Set Log Level** from the Command Palette.
+Changes take effect without reloading. The command updates the Workspace setting if one is already set; otherwise, it updates the User setting.
+A Workspace value takes precedence over a User value.
+
 ## Accessing Logs
 
 There are two ways to access the extension logs:
